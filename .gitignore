@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+
+# Segredos, ambiente e binários locais
+.env
+senhas/
+ngrok.exe
+
+# Dados locais, testes e uploads
+pets.json
+grupos.json
+tarefas.json
+*_teste.json
+*.tmp
+uploads/
+uploads_teste/
+
+# Sistema e IDE
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Documentos internos de planejamento
+docs/PLAN_*.md

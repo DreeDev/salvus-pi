@@ -1,0 +1,342 @@
+{% extends "base.html" %}
+
+{% block title %}🐾 Salvus P.I{% endblock %}
+
+{% block viewport_extra %}, viewport-fit=cover{% endblock %}
+
+{% block head_extra %}
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
+  <meta name="description" content="Mural de Pets de Produtividade — acompanhe o status da equipe de forma divertida." />
+{% endblock %}
+
+{% block styles %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/selos.css') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/index.css') }}" />
+{% endblock %}
+
+{% block body %}
+
+  {# ── Macro do card de pet (usada no modo legado e nos blocos agrupados) ── #}
+  {% macro pet_card(pet, lider_grupo_id=none, cor_aura=none) %}
+    {% set xp_resto = pet.xp % 100 %}
+    {% set xp_hue = 220 - (pet.nivel - 1) * 12 %}
+    <article class="card {% if pet.vidas == 0 %}dead{% endif %}{% if pet.id == 1 %} aura-soberana card-lider-compacto{% endif %}{% if pet.id in vice_ids %} aura-vanguarda{% endif %}{% if cor_aura %} aura-grupo{% endif %}{% if lider_grupo_id == pet.id %} card-lider-de-grupo{% endif %}"
+             id="card-{{ pet.id }}"
+             {% if cor_aura %}style="--aura: {{ cor_aura }};"{% endif %}
+             onclick="openDetailsModal({{ pet.id }})"
+             role="button"
+             tabindex="0"
+             aria-label="Ver detalhes de {{ pet.pet_nome or pet.nome_integrante }}">
+
+      <!-- Coroa do Líder Geral (ID 01): topo do card + aura dourada -->
+      {% if pet.id == 1 %}
+      <div class="coroa-lider" title="👑 Líder — Luis Miguel">👑</div>
+      {% endif %}
+
+      <!-- Escudo do Vice-Líder (conquista ID 00): topo do card + aura azul cobalto -->
+      {% if pet.id in vice_ids %}
+      <div class="escudo-vanguarda" title="🛡️ Vice-Líder — Detentor da autoridade delegada para auditoria técnica.">🛡️</div>
+      {% endif %}
+
+      <!-- Salvus Score (v5.1): exibido em todos, exceto o Líder Geral -->
+      {% if pet.id in salvus_scores %}
+      <div class="score-badge" title="Salvus Score = (Nível × 25) + (Vidas × 5) + (Entregas × 4) + (Conquistas × 3)">⚡ {{ salvus_scores[pet.id] }}</div>
+      {% endif %}
+
+      <!-- Selo de patente: nome + medalha centralizados no canto do card (position: absolute) -->
+      <div class="selo-badge" title="Patente — {{ pet.selo_patente_nome }}">
+        <span class="selo-patente-nome">{{ pet.selo_patente_nome }}</span>
+        <span class="selo-medalha">
+          <img src="{{ url_for('static', filename='imagens/selos/' + pet.selo_patente_img) }}" alt="{{ pet.selo_patente_nome }}" class="patente-selo selo-img patente-{{ pet.selo_patente_img.replace('selo','').replace('.png','') }}" />
+        </span>
+      </div>
+
+      <!-- Clique no pet = carinho (feedback visual, sem XP). Fome bloqueia a animação. -->
+      <div class="pet-avatar {% if not pet.chocado %}egg{% endif %}"
+           onclick="fazerCarinho(event, {{ pet.id }})"
+           title="Clique no pet para fazer carinho 💗">
+        {% if pet.chocado %}
+          {{ pet.pet_base }}
+        {% else %}
+          🥚
+        {% endif %}
+        <span class="status-balloon" title="Humor do pet">{{ definir_humor_organico(pet) }}</span>
+      </div>
+
+      <div class="pet-name-row">
+        {% if lider_grupo_id == pet.id %}
+        <span class="lider-grupo-tag" title="👑 Líder deste Grupo">👑</span>
+        {% endif %}
+        <h2 class="pet-name">{{ pet.pet_nome or pet.nome_integrante }}</h2>
+        <button type="button" class="btn-edit-inline"
+                onclick="openPetNomeModal({{ pet.id }}, event)"
+                title="Alterar nome do pet"
+                aria-label="Alterar nome do pet"
+                {% if pet.vidas == 0 %}disabled{% endif %}>✏️</button>
+      </div>
+
+      <!-- Tags do Líder Geral (v5.2): grupos com os quais ele está atuando —
+           linha própria e flex-wrap para NÃO transbordar o nome do pet -->
+      {% if pet.id == lider_pet_id and tags_lider %}
+      <div class="lider-tags-linha" title="Tags: grupos com os quais o Líder está atuando agora">
+        {% for tg in tags_lider %}
+        <span class="lider-tag-grupo" style="--aura: {{ tg.cor }}">👥 {{ tg.nome }}</span>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      <!-- Conteúdo extra do card: visível apenas no desktop (escondido no mobile) -->
+      <div class="card-extras">
+        {% if pet.pet_nome and pet.pet_nome != pet.nome_integrante %}
+          <span class="pet-membro">👤 {{ pet.nome_integrante }}</span>
+        {% endif %}
+        <span class="pet-label">
+          {% if pet.vidas == 0 %}
+            💀 Morto
+          {% elif pet.chocado %}
+            Ativo
+          {% else %}
+            Chocando…
+          {% endif %}
+        </span>
+
+        <div class="hearts" title="{{ pet.vidas }} vidas restantes">
+          {% set max_vidas = 5 %}
+          {% for i in range(max_vidas) %}
+            {% if i < pet.vidas %}
+              <span class="heart full">❤️</span>
+            {% else %}
+              <span class="heart empty">🖤</span>
+            {% endif %}
+          {% endfor %}
+        </div>
+
+        {% if pet.conquistas_unicas %}
+        <div class="achievements" id="achievements-{{ pet.id }}" aria-label="Conquistas"></div>
+        {% endif %}
+
+        {% if pet.id != lider_pet_id %}
+        <div class="card-actions">
+          <button class="btn-action" onclick="openAlimentarModal({{ pet.id }})"
+            {% if pet.comida_disponivel <= 0 or pet.vidas == 0 %}disabled{% endif %}>
+            🍗 Alimentar (+20 XP)
+          </button>
+          <button class="btn-action" onclick="openUploadModal({{ pet.id }})">
+            📁 Enviar Documento
+          </button>
+        </div>
+        {% endif %}
+
+        {% if pet.observacoes and pet.observacoes | length > 0 %}
+          {% set ultima = pet.observacoes[-1] %}
+          {% if ultima.is_custom %}
+            <div class="observacao">
+              <div class="obs-texto">"{{ ultima.texto }}"</div>
+              <div class="obs-meta">
+                <span class="obs-tipo {{ ultima.tipo }}">{{ ultima.tipo }}</span>
+                <span>{{ ultima.data }}</span>
+              </div>
+            </div>
+          {% endif %}
+        {% endif %}
+      </div>
+
+      <!-- Progresso de nível: barra fina na base do card -->
+      <div class="xp-area">
+        <div class="xp-info">
+          <span class="xp-nivel">Nível {{ pet.nivel }}</span>
+          <span class="xp-valor">{{ xp_resto }}/100 · 🍗 {{ pet.comida_disponivel }}</span>
+        </div>
+        <div class="xp-bar" title="{{ xp_resto }}/100 XP para o próximo nível">
+          <div class="xp-fill" style="width: {{ xp_resto }}%; background: linear-gradient(90deg, hsl({{ xp_hue }}, 80%, 62%), hsl({{ xp_hue - 20 }}, 85%, 50%));"></div>
+        </div>
+      </div>
+
+      {% set tarefas_pet = tarefas_por_pet.get(pet.id, []) %}
+      {% if tarefas_pet %}
+      <!-- Painel de tarefas (v5): expansível, apenas visual — admin valida -->
+      <div class="task-panel">
+        <button type="button" class="task-toggle" aria-expanded="false">
+          <span>📋 Tarefas</span>
+          <span class="task-count">{{ tarefas_pet | length }}</span>
+          <span class="task-chev">▾</span>
+        </button>
+        <ul class="task-list hidden">
+          {% for t in tarefas_pet %}
+          <li class="task-item st-{{ t.status }}{% if t.atrasada %} atrasada{% endif %}" onclick="abrirTarefa(event, '{{ t.id }}')" title="Ver detalhes da tarefa">
+            <span class="task-icon">{% if t.status == 'concluida' %}✅{% elif t.status == 'aguardando' %}📤{% elif t.status == 'rejeitada' %}❌{% else %}⏳{% endif %}</span>
+            <span class="task-titulo" title="{{ t.titulo }}">{{ t.titulo }}</span>
+            {% if t.prazo %}
+            <span class="task-prazo">📅 {{ t.prazo }}{% if t.atrasada %} ⚠️{% endif %}</span>
+            {% endif %}
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+
+    </article>
+  {% endmacro %}
+
+  <header class="header" id="dashboard-header">
+    <h1>🐾 Salvus P.I</h1>
+    <p>Cuide do seu pet, salve o projeto integrador — Entregue suas tarefas!</p>
+  </header>
+
+  {% if mvp %}
+  <!-- Destaque do melhor Salvus Score da semana (Líder Geral não participa) -->
+  <div class="mvp-banner" role="status">
+    <span class="mvp-trofeu">🏆</span>
+    <span class="mvp-texto">Parabéns, <strong>{{ mvp.primeiro_nome }}</strong>! Sua pontuação é <strong>{{ mvp.score }}</strong></span>
+  </div>
+  {% endif %}
+
+  {% if blocos %}
+    {# ── Mural agrupado por equipes (Princípio da Semelhança — aura na cor do grupo) ── #}
+    {% for bloco in blocos if bloco.pets %}
+    <section class="grupo-bloco" id="grupo-{{ bloco.grupo.id }}">
+      <header class="grupo-header">
+        <h2 class="grupo-titulo">{{ bloco.grupo.nome }}</h2>
+        {% if bloco.lider_nome %}
+        <span class="grupo-lider" title="👑 Líder do grupo">👑 {{ bloco.lider_nome }}</span>
+        {% endif %}
+        <span class="grupo-count">{{ bloco.pets | length }} membro{{ 's' if bloco.pets | length != 1 }}</span>
+      </header>
+      <div class="grid">
+        {% for pet in bloco.pets %}
+          {{ pet_card(pet, bloco.grupo.lider_pet_id, bloco.grupo.cor_aura) }}
+        {% endfor %}
+        <div class="grid-fill" aria-hidden="true"></div>
+      </div>
+    </section>
+    {% endfor %}
+
+    {% if sem_grupo %}
+    <section class="grupo-bloco grupo-sem-grupo" id="grupo-sem-grupo">
+      <header class="grupo-header">
+        <h2 class="grupo-titulo">📦 Membros independentes</h2>
+      </header>
+      <div class="grid">
+        {% for pet in sem_grupo %}
+          {{ pet_card(pet) }}
+        {% endfor %}
+        <div class="grid-fill" aria-hidden="true"></div>
+      </div>
+    </section>
+    {% endif %}
+  {% else %}
+    {# ── Modo legado: mural meritocrático único (sem grupos cadastrados) ── #}
+    <section class="grid" id="pet-grid">
+      {% for pet in pets %}
+        {{ pet_card(pet) }}
+      {% endfor %}
+
+      <!-- Preenchedor invisível: impede que o último card estique em largura total -->
+      <div class="grid-fill" aria-hidden="true"></div>
+    </section>
+  {% endif %}
+
+  <footer class="footer">
+    Gestão Projeto Integrador &middot;  v3.8
+  </footer>
+
+  <!-- Container de Toasts -->
+  <div id="toast-container"></div>
+
+  <!-- Tooltip de conquistas (nome + descrição) — usado no card em desktop -->
+  <div id="conquista-tooltip" role="tooltip"></div>
+
+  <!-- Modais -->
+  <div class="modal-overlay" id="modal-detalhes">
+    <div class="details-modal">
+      <button type="button" class="details-close" onclick="closeDetailsModal()" aria-label="Fechar detalhes">✕</button>
+      <div class="details-content" id="details-content"></div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="modal-alimentar">
+    <div class="modal">
+      <h3>🍗 Alimentar Pet</h3>
+      <p class="modal-desc">Consome 1 ração e ganha +20 XP. Ração é ganha quando o admin valida/entrega uma tarefa.</p>
+      <input type="password" id="input-senha-alimentar" placeholder="Sua senha..." />
+      <div class="modal-btns">
+        <button class="btn-cancel" onclick="closeModals()">Cancelar</button>
+        <button class="btn-submit" onclick="submitAlimentar()">Alimentar</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="modal-pet-nome">
+    <div class="modal">
+      <h3>Nome do Pet</h3>
+      <input type="text" id="input-pet-nome" placeholder="Nome/apelido do pet..." maxlength="30" />
+      <input type="password" id="input-senha-pet-nome" placeholder="Sua senha..." />
+      <div class="modal-btns">
+        <button class="btn-cancel" onclick="closeModals()">Cancelar</button>
+        <button class="btn-submit" onclick="submitPetNome()">Salvar</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="modal-upload">
+    <div class="modal">
+      <h3>Enviar Documento</h3>
+      <div class="upload-task-wrap hidden" id="upload-task-wrap">
+        <label for="input-task-upload" class="upload-task-label">📋 Vincular a uma tarefa (opcional)</label>
+        <select id="input-task-upload">
+          <option value="">— Sem tarefa vinculada —</option>
+        </select>
+      </div>
+      <input type="file" id="input-file" accept=".md,.docx" />
+      <input type="password" id="input-senha-upload" placeholder="Sua senha..." />
+      <div class="modal-btns">
+        <button class="btn-cancel" onclick="closeModals()">Cancelar</button>
+        <button class="btn-submit" onclick="submitUpload()">Enviar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: tarefa em tela grande (visível para todos) -->
+  <div class="modal-overlay" id="modal-tarefa">
+    <div class="modal modal-tarefa">
+      <button type="button" class="details-close" onclick="closeModals()" aria-label="Fechar tarefa">✕</button>
+      <div id="tarefa-modal-conteudo"></div>
+    </div>
+  </div>
+
+  <!-- Dados injetados pelo servidor (sem código executável inline) -->
+  <script type="application/json" id="salvus-bootstrap">
+    {
+      "liderPetId": {{ lider_pet_id }},
+      "vicePetIds": {{ vice_ids | sort | list | tojson }},
+      "tarefasGlobais": {{ tarefas_globais | tojson }},
+      "pets": {
+        {%- for pet in pets %}
+        "{{ pet.id }}": {
+          "id": {{ pet.id }},
+          "nome_integrante": {{ pet.nome_integrante | tojson }},
+          "pet_nome": {{ pet.pet_nome | tojson }},
+          "pet_base": {{ pet.pet_base | tojson }},
+          "chocado": {{ 'true' if pet.chocado else 'false' }},
+          "selo_patente_nome": {{ pet.selo_patente_nome | tojson }},
+          "selo_patente_img": {{ pet.selo_patente_img | tojson }},
+          "vidas": {{ pet.vidas }},
+          "comida_disponivel": {{ pet.comida_disponivel }},
+          "nivel": {{ pet.nivel }},
+          "xp": {{ pet.xp }},
+          "score": {{ salvus_scores[pet.id] if pet.id in salvus_scores else 'null' }},
+          "conquistas_unicas": {{ pet.conquistas_unicas | tojson }},
+          "tarefas": {{ tarefas_por_pet.get(pet.id, []) | tojson }}
+        }{% if not loop.last %},{% endif %}
+        {%- endfor %}
+      }
+    }
+  </script>
+
+{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', filename='js/mural.js') }}"></script>
+{% endblock %}

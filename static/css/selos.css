@@ -1,0 +1,92 @@
+/* =========================================================
+   🎖️ SELOS DE PATENTE — Progressão de Raridade (estilo Solo Leveling)
+   Sistema de 6 níveis: do Recruta ao Sigma (SSS — Topo Absoluto).
+   Otimizado para GPU: anima apenas transform/filter (sem re-renders pesados).
+   Anexe às <img> a classe base `.patente-selo` + a classe do nível.
+   ========================================================= */
+
+/* ── Base universal ──
+   Todo selo respira suavemente e se ajusta ao container sem distorcer. */
+.patente-selo {
+  object-fit: contain;
+  transition: all 0.3s ease-in-out;
+}
+
+/* ── NÍVEL 1 · Recruta (Iniciante) ──────────────────────────
+   Sem brilho, escala neutra. O selo é apenas o que ele é. */
+.patente-1 {
+  transform: scale(1);
+  filter: none;
+}
+
+/* ── NÍVEL 2 · Despertado ──────────────────────────────────
+   Leve aumento de escala + contorno luminoso sutil (primeiro despertar). */
+.patente-2 {
+  transform: scale(1.06);
+  filter: drop-shadow(0 0 3px rgba(255, 255, 255, .35));
+}
+
+/* ── NÍVEL 3 · Caçador Ativo ───────────────────────────────
+   Escala maior + brilho tecnológico azul de interface de sistema. */
+.patente-3 {
+  transform: scale(1.14);
+  filter: drop-shadow(0 0 5px rgba(0, 153, 255, .65));
+}
+
+/* ── NÍVEL 4 · Elite da Vanguarda ──────────────────────────
+   Escala superior + neon verde intenso de elite de combate. */
+.patente-4 {
+  transform: scale(1.24);
+  filter: drop-shadow(0 0 7px rgba(0, 255, 128, .7));
+}
+
+/* ── NÍVEL 5 · Monarca de Área ─────────────────────────────
+   Escala expressiva + brilho roxo místico + pulsação contínua. */
+.patente-5 {
+  transform: scale(1.34);
+  filter: drop-shadow(0 0 9px rgba(170, 0, 255, .75));
+  animation: seloPulse 2.6s ease-in-out infinite;
+}
+
+/* ── NÍVEL 6 · Sigma Final Boss (SSS — Topo Absoluto) ──────
+   Escala máxima, banhado em ouro lendário radiante, com brightness
+   e pulsação rítmica imponente. */
+.patente-6 {
+  transform: scale(1.46);
+  filter: brightness(1.08) drop-shadow(0 0 10px rgba(255, 215, 0, .85));
+  animation: seloPulseLegend 2s ease-in-out infinite;
+}
+
+/* ── Keyframes leves (transform + filter = camada composta) ── */
+
+/* Pulsação do Monarca de Área: respira em roxo místico */
+@keyframes seloPulse {
+  0%, 100% {
+    transform: scale(1.34);
+    filter: drop-shadow(0 0 6px rgba(170, 0, 255, .5));
+  }
+  50% {
+    transform: scale(1.42);
+    filter: drop-shadow(0 0 15px rgba(170, 0, 255, .95));
+  }
+}
+
+/* Pulsação do Sigma (SSS): ritmo mais curto e impositivo, ouro radiante */
+@keyframes seloPulseLegend {
+  0%, 100% {
+    transform: scale(1.46);
+    filter: brightness(1.06) drop-shadow(0 0 8px rgba(255, 215, 0, .7));
+  }
+  50% {
+    transform: scale(1.56);
+    filter: brightness(1.2) drop-shadow(0 0 20px rgba(255, 215, 0, 1));
+  }
+}
+
+/* ── Acessibilidade: respeita quem prefere menos movimento ── */
+@media (prefers-reduced-motion: reduce) {
+  .patente-5,
+  .patente-6 {
+    animation: none;
+  }
+}

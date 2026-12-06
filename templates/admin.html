@@ -1,0 +1,428 @@
+{% extends "base.html" %}
+
+{% block title %}🔒 Painel Secreto de Administração{% endblock %}
+
+{% block head_extra %}
+  <meta name="robots" content="noindex, nofollow" />
+{% endblock %}
+
+{% block styles %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/selos.css') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}" />
+{% endblock %}
+
+{% block body %}
+
+  <header class="admin-header" id="admin-header">
+    <h1>🔒 Painel Secreto de Administração</h1>
+    <div class="badge">Acesso Restrito</div>
+    <br />
+    <a href="{{ url_for('pet.dashboard') }}" class="back-link">← Voltar ao Dashboard</a>
+  </header>
+
+  <!-- ══ V5: Organização do Mural (Grupos + Drag-and-Drop) ══ -->
+  <section class="mural-org" id="mural-org">
+    <h2>🗺️ Organização do Mural</h2>
+
+    <form id="form-novo-grupo" class="org-form">
+      <input type="text" id="novo-grupo-nome" placeholder="Nome do novo grupo..." maxlength="60" required autocomplete="off" />
+      <select id="novo-grupo-cor" title="Cor da aura do grupo">
+        <option value="">✨ Cor automática</option>
+        {% for cor in cores %}
+        <option value="{{ cor }}">{{ nomes_cores.get(cor, cor) }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="btn btn-accent">➕ Criar Grupo</button>
+    </form>
+
+    {% if grupos %}
+    <div class="org-board" id="org-board">
+
+      {% for gid, g in grupos.items() %}
+      <div class="org-coluna" data-grupo-id="{{ gid }}" style="--aura: {{ g.cor_aura }};">
+        <header>
+          <strong title="{{ g.nome }}" class="org-nome">{{ g.nome }}</strong>
+          <span class="org-lider">{% if g.lider_pet_id and g.lider_pet_id in nomes %}👑 {{ nomes[g.lider_pet_id] }}{% endif %}</span>
+          <button type="button" class="btn-org-editar" data-grupo-id="{{ gid }}" title="Editar nome e cor do grupo">✏️</button>
+          <button type="button" class="btn-org-excluir" data-grupo-id="{{ gid }}" title="Excluir grupo (membros voltam para 'Sem Grupo')">🗑️</button>
+        </header>
+        <!-- Edição inline do grupo (nome + cor) — v5.1 -->
+        <form class="org-editar-form hidden" data-grupo-id="{{ gid }}">
+          <input type="text" name="nome" value="{{ g.nome }}" maxlength="60" required autocomplete="off" placeholder="Nome do grupo..." />
+          <select name="cor_aura" title="Cor da aura do grupo">
+            {% for cor in cores %}
+            <option value="{{ cor }}" {% if cor == g.cor_aura %}selected{% endif %}>{{ nomes_cores.get(cor, cor) }}</option>
+            {% endfor %}
+          </select>
+          <div class="org-editar-acoes">
+            <button type="submit" class="btn btn-success btn-mini">💾 Salvar</button>
+            <button type="button" class="btn btn-cancelar btn-mini org-editar-cancelar">Cancelar</button>
+          </div>
+        </form>
+        <div class="org-chips">
+          {% for p in membros_por_grupo.get(gid, []) %}
+          <div class="chip {% if p.id == lider_pet_id %}chip-fixo{% endif %}"
+               {% if p.id != lider_pet_id %}draggable="true"{% endif %}
+               data-pet-id="{{ p.id }}"
+               title="{% if p.id == lider_pet_id %}Líder Geral — fixo{% else %}Arraste para mover{% endif %}">
+            <span>{{ p.pet_base }} {{ p.nome_integrante }}{% if p.pet_nome and p.pet_nome != p.nome_integrante %} <small class="chip-alias">🐾 {{ p.pet_nome }}</small>{% endif %}</span>
+            {% if p.id != lider_pet_id %}
+            <button type="button"
+                    class="chip-coroa {% if g.lider_pet_id == p.id %}ativo{% endif %}"
+                    data-grupo-id="{{ gid }}" data-pet-id="{{ p.id }}"
+                    title="{% if g.lider_pet_id == p.id %}Remover coroa de líder do grupo{% else %}Eleger líder do grupo{% endif %}">👑</button>
+            {% endif %}
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endfor %}
+
+      <div class="org-coluna org-sem-grupo" data-grupo-id="">
+        <header><strong>📦 Sem Grupo</strong></header>
+        <div class="org-chips">
+          {% for p in sem_grupo_pets %}
+          <div class="chip {% if p.id == lider_pet_id %}chip-fixo{% endif %}"
+               {% if p.id != lider_pet_id %}draggable="true"{% endif %}
+               data-pet-id="{{ p.id }}"
+               title="{% if p.id == lider_pet_id %}Líder Geral — fixo{% else %}Arraste para um grupo{% endif %}">
+            <span>{{ p.pet_base }} {{ p.nome_integrante }}{% if p.pet_nome and p.pet_nome != p.nome_integrante %} <small class="chip-alias">🐾 {{ p.pet_nome }}</small>{% endif %}
+              {%- if p.id == lider_pet_id and tags_lider %}{% for tg in tags_lider %} <small class="chip-tag" style="--aura: {{ tg.cor }}" title="Tag: grupo com o qual o Líder está atuando">👥 {{ tg.nome }}</small>{% endfor %}{% endif %}
+            </span>
+          </div>
+          {% endfor %}
+        </div>
+
+        {% if grupos %}
+        <!-- Tags do Líder Geral (v5.2): múltiplos grupos via checkboxes —
+             cada mudança envia a lista COMPLETA (substituição no back-end) -->
+        <div class="tag-lider-box">
+          <span class="tag-lider-label">🏷️ Líder atuando com:</span>
+          <div id="tags-lider-lista" class="tags-lider-opcoes" role="group" aria-label="Grupos com os quais o Líder está atuando">
+            {% for gid2, g2 in grupos.items() %}
+            <label class="tag-lider-opcao" title="Marque para o Líder atuar com este grupo"
+                   data-nome="{{ g2.nome }}" data-cor="{{ g2.cor_aura }}">
+              <input type="checkbox" class="chk-tag-lider" value="{{ gid2 }}" {% if gid2 in tags_lider_ids %}checked{% endif %}>
+              <span>{{ nomes_cores.get(g2.cor_aura, g2.cor_aura) }} {{ g2.nome }}</span>
+            </label>
+            {% endfor %}
+          </div>
+        </div>
+        {% endif %}
+      </div>
+
+    </div>
+    {% else %}
+    <p class="org-vazio">Nenhum grupo criado. Crie o primeiro acima ☝️ — sem grupos, o mural permanece no formato meritocrático único.</p>
+    {% endif %}
+  </section>
+
+  <!-- ══ V5: Tarefas da Equipe (destino grupo/membro + prazo + estado por membro) ══ -->
+  <section class="tarefas-admin" id="tarefas-admin">
+    <h2>📋 Tarefas da Equipe</h2>
+
+    <form id="form-nova-tarefa" class="tarefa-form">
+      <input type="text" id="tarefa-titulo" placeholder="O que precisa ser entregue? (título da tarefa)" maxlength="120" required autocomplete="off" />
+      <select id="tarefa-alvo" required>
+        <option value="" selected>🎯 Destino...</option>
+        {% if grupos %}
+        <optgroup label="👥 Grupos">
+          {% for gid, g in grupos.items() %}
+          <option value="g:{{ gid }}">{{ g.nome }}</option>
+          {% endfor %}
+        </optgroup>
+        {% endif %}
+        <optgroup label="🐾 Membro individual">
+          {# Sem o Líder Geral: ele não recebe entregas (nomes_destino) #}
+          {% for pid, nome in nomes_destino.items() %}
+          <option value="p:{{ pid }}">🐾 {{ nome }}</option>
+          {% endfor %}
+        </optgroup>
+      </select>
+      <input type="date" id="tarefa-prazo" title="Data de entrega (opcional)" />
+      <button type="submit" class="btn btn-accent">➕ Criar Tarefa</button>
+
+      <!-- Partes individuais: ao escolher um grupo, marque quem fica com cada parte -->
+      <div class="tarefa-partes hidden" id="tarefa-partes">
+        <span class="tarefa-partes-label">🧩 Determinar partes individuais (opcional) — cada membro marcado recebe sua parte vinculada:</span>
+        <div class="tarefa-partes-lista" id="tarefa-partes-lista"></div>
+      </div>
+    </form>
+
+    {% if tarefas %}
+    <div class="tarefas-lista">
+      {% for t in tarefas %}
+      <article class="tarefa-card{% if t.atrasada %} atrasada{% endif %}{% if t.concluida_todos %} concluida-grupo{% endif %}" data-id="{{ t.id }}">
+        <header class="tarefa-header">
+          <strong class="tarefa-titulo">{{ t.titulo }}</strong>
+          <span class="tarefa-alvo-badge">{% if t.alvo_tipo == 'grupo' %}👥 {{ t.alvo_nome }}{% else %}🐾 {{ t.alvo_nome }}{% endif %}</span>
+          {% if t.progresso %}
+          <span class="tarefa-progresso-badge{% if t.concluida_todos %} completa{% endif %}"
+                title="A tarefa-pai só é concluída quando TODOS entregarem">
+            {% if t.concluida_todos %}✅ Tarefa concluída{% else %}📦 {{ t.progresso.concluidos }}/{{ t.progresso.total }} entregues{% endif %}
+          </span>
+          {% endif %}
+          {% if t.prazo %}
+          <span class="tarefa-prazo-badge{% if t.atrasada %} atrasada{% endif %}">📅 {{ t.prazo }}{% if t.atrasada %} · ⚠️ atrasada{% endif %}</span>
+          {% endif %}
+          <button type="button" class="btn-tarefa-excluir" data-id="{{ t.id }}" title="Excluir tarefa">🗑️</button>
+        </header>
+
+        <div class="tarefa-membros">
+          {% for m in t.membros %}
+          <div class="tarefa-membro st-{{ m.status }}">
+            <span class="tm-avatar">{{ m.avatar }}</span>
+            <span class="tm-nome">{{ m.nome }}</span>
+            <span class="tm-status">{% if m.status == 'concluida' %}✅ concluída{% elif m.status == 'aguardando' %}📤 aguardando{% elif m.status == 'rejeitada' %}❌ rejeitada{% else %}⏳ pendente{% endif %}</span>
+            <span class="tm-acoes">
+              <button type="button" class="btn-t-status btn-aprovar" data-id="{{ t.id }}" data-pet-id="{{ m.pet_id }}" data-status="concluida"
+                {% if m.status == 'concluida' %}disabled{% endif %} title="Marcar como concluída (aprova entrega vinculada)">✅</button>
+              <button type="button" class="btn-t-status btn-rejeitar" data-id="{{ t.id }}" data-pet-id="{{ m.pet_id }}" data-status="rejeitada"
+                {% if m.status == 'rejeitada' %}disabled{% endif %} title="{% if m.status == 'concluida' %}Rejeitar (-1 vida!){% else %}Rejeitar (volta a pendente){% endif %}">❌</button>
+              <button type="button" class="btn-t-status btn-resetar" data-id="{{ t.id }}" data-pet-id="{{ m.pet_id }}" data-status="pendente"
+                {% if m.status == 'pendente' %}disabled{% endif %} title="Voltar para pendente">↺</button>
+            </span>
+          </div>
+          {% endfor %}
+        </div>
+
+        {% if t.partes %}
+        <div class="tarefa-partes-nested">
+          <span class="tpn-titulo">🧩 Partes individuais ({{ t.partes | length }})</span>
+          {% for p in t.partes %}
+          <div class="tp-item st-{{ p.status }}">
+            <span class="tm-avatar">{{ p.avatar }}</span>
+            <span class="tm-nome">{{ p.nome }}</span>
+            <span class="tm-status">{% if p.status == 'concluida' %}✅ concluída{% elif p.status == 'aguardando' %}📤 aguardando{% elif p.status == 'rejeitada' %}❌ rejeitada{% else %}⏳ pendente{% endif %}</span>
+            <span class="tm-acoes">
+              <button type="button" class="btn-t-status" data-id="{{ p.id }}" data-pet-id="{{ p.pet_id }}" data-status="concluida"
+                {% if p.status == 'concluida' %}disabled{% endif %} title="Concluir parte">✅</button>
+              <button type="button" class="btn-t-status" data-id="{{ p.id }}" data-pet-id="{{ p.pet_id }}" data-status="rejeitada"
+                {% if p.status == 'rejeitada' %}disabled{% endif %} title="Rejeitar parte">❌</button>
+              <button type="button" class="btn-t-status" data-id="{{ p.id }}" data-pet-id="{{ p.pet_id }}" data-status="pendente"
+                {% if p.status == 'pendente' %}disabled{% endif %} title="Voltar para pendente">↺</button>
+              <button type="button" class="btn-tarefa-excluir btn-parte-excluir" data-id="{{ p.id }}" title="Excluir esta parte">🗑️</button>
+            </span>
+          </div>
+          {% endfor %}
+        </div>
+        {% endif %}
+
+        {% if t.elegiveis_parte %}
+        <form class="tarefa-add-parte" data-id="{{ t.id }}">
+          <select name="pet_id" class="select-parte" required>
+            <option value="" selected>🧩 Adicionar parte individual para...</option>
+            {% for e in t.elegiveis_parte %}
+            <option value="{{ e.id }}">{{ e.avatar }} {{ e.nome }}</option>
+            {% endfor %}
+          </select>
+          <button type="submit" class="btn btn-accent btn-mini">➕ Criar Parte</button>
+        </form>
+        {% endif %}
+
+        <p class="tarefa-dica">💡 Todos os membros ✅ → o grupo é dissolvido automaticamente. A tarefa-pai só fica ✅ quando TODOS entregarem. 💀 Pet morrendo perde 20 XP.</p>
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="org-vazio">Nenhuma tarefa criada. Crie acima e defina destino (grupo ou membro) e prazo opcional.</p>
+    {% endif %}
+  </section>
+
+  <div class="table-wrap" id="admin-table">
+    <table>
+      <thead>
+        <tr>
+          <th class="col-membro">Membro</th>
+          <th class="col-status">Status</th>
+          <th class="col-vidas">Vidas</th>
+          <th class="col-estado">Estado</th>
+          <th class="col-progresso">Progresso</th>
+          <th class="col-acoes">Ações & Motivos</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for pet in pets %}
+        {% set is_dead = (pet.vidas == 0) %}
+        <tr id="row-{{ pet.id }}" class="{% if is_dead %}row-dead{% endif %}">
+
+          <!-- Membro -->
+          <td class="col-membro">
+            <div class="pet-info">
+              <div class="avatar {% if not pet.chocado %}egg{% endif %}">
+                {% if pet.chocado %}{{ pet.pet_base }}{% else %}🥚{% endif %}
+              </div>
+              <div>
+                <span class="name">{{ pet.nome_integrante }}</span>
+                {% if pet.pet_nome and pet.pet_nome != pet.nome_integrante %}
+                  <span class="pet-alias">🐾 {{ pet.pet_nome }}</span>
+                {% endif %}
+                {% if pet.observacoes and pet.observacoes | length > 0 %}
+                  <div class="last-obs" title="{{ pet.observacoes[-1].texto }}">
+                    📝 {{ pet.observacoes[-1].texto }}
+                  </div>
+                {% endif %}
+              </div>
+            </div>
+          </td>
+
+          <!-- Status Emoji -->
+          <td class="col-status">
+            <span class="status-current">{{ definir_humor_organico(pet) }}</span>
+          </td>
+
+          <!-- Vidas -->
+          <td class="col-vidas">
+            <div class="hearts-display">
+              {% set max_vidas = 5 %}
+              {% for i in range(max_vidas) %}
+                {% if i < pet.vidas %}
+                  <span class="heart-full">❤️</span>
+                {% else %}
+                  <span class="heart-empty">🖤</span>
+                {% endif %}
+              {% endfor %}
+            </div>
+          </td>
+
+          <!-- Estado -->
+          <td class="col-estado">
+            {% if is_dead %}
+              <span class="badge-dead">💀 Morto</span>
+            {% elif pet.chocado %}
+              <span class="badge-chocado ativo">Ativo</span>
+            {% else %}
+              <span class="badge-chocado ovo">Ovo</span>
+            {% endif %}
+          </td>
+
+          <!-- Progresso (gamificação) -->
+          <td class="col-progresso">
+            <div class="progresso">
+              <div class="selo-badge-sm" title="{{ pet.selo_patente_nome }}">
+                <img src="{{ url_for('static', filename='imagens/selos/' + pet.selo_patente_img) }}" class="patente-selo selo-img-sm patente-{{ pet.selo_patente_img.replace('selo','').replace('.png','') }}" alt="" />
+                <span>{{ pet.selo_patente_nome }}</span>
+              </div>
+              <div class="xp-line">Nível {{ pet.nivel }} · {{ pet.xp }} XP</div>
+              <div class="xp-bar-sm"><div class="xp-fill-sm" style="width: {{ pet.xp % 100 }}%;"></div></div>
+              <div class="comida-line">🍗 Comida: {{ pet.comida_disponivel }}</div>
+              <div class="conquistas" id="conquistas-{{ pet.id }}">
+                {% for ach in pet.conquistas_unicas %}
+                  <span class="medal-sm" title="{{ ach.nome }} — {{ ach.descricao }}">🏅 {{ ach.nome }}</span>
+                {% endfor %}
+              </div>
+            </div>
+          </td>
+
+          <!-- Ações e Motivos -->
+          <td class="col-acoes">
+            <div class="action-container">
+
+              {% if pet.id == lider_pet_id %}
+              <!-- Perfil do Líder Geral: apenas exibição (Norte). Só "Chocar ovo" é permitido. -->
+              <div class="action-row lider-banner">👑 Perfil do Líder — apenas exibição (XP, Patente, Nível)</div>
+
+              {% else %}
+
+              <!-- Linha 1: Alterar Vidas com Motivo -->
+              <form method="POST" action="/{{ secret }}/vidas/{{ pet.id }}" class="action-row">
+                <input type="text" name="justificativa" placeholder="Motivo do aumento/perda de vida..." class="input-justificativa" />
+                <button type="submit" name="acao" value="mais" class="btn btn-success" title="Adicionar vida" {% if pet.vidas >= 5 %}disabled{% endif %}>
+                  +1 ❤️
+                </button>
+                <button type="submit" name="acao" value="menos" class="btn btn-danger" title="Remover vida" {% if is_dead %}disabled{% endif %}>
+                  -1 ❤️
+                </button>
+              </form>
+
+              {% endif %}
+
+              <!-- Linha 2: Eclosão do Pet (única ação permitida ao Líder) -->
+              <div class="action-row">
+                {% if not pet.chocado %}
+                <form method="POST" action="/{{ secret }}/chocar/{{ pet.id }}" style="display:inline;">
+                  <button type="submit" class="btn btn-chocar" {% if is_dead %}disabled{% endif %}>
+                    🐣 Chocar Pet
+                  </button>
+                </form>
+                {% endif %}
+              </div>
+
+              {% if pet.id != lider_pet_id %}
+
+              <!-- Linha 3: Enviar Nota Direta no Mural -->
+              <form method="POST" action="/{{ secret }}/observacao/{{ pet.id }}" class="action-row">
+                <input type="text" name="texto" placeholder="Escreva uma nota/recado direto no mural..." class="input-justificativa" required />
+                <button type="submit" class="btn btn-accent">
+                  📝 Enviar Recado
+                </button>
+              </form>
+
+              <!-- Linha 4: Aprovar Tarefas (não gera ração — concedida manualmente abaixo) -->
+              {% set pendentes = pet.entregas | selectattr('aprovado', 'equalto', false) | list %}
+              {% if pendentes %}
+              <div class="action-row entregas">
+                {% for entrega in pendentes %}
+                <form method="POST" action="/{{ secret }}/aprovar/{{ pet.id }}" class="entrega-item">
+                  <span class="entrega-nome" title="{{ entrega.data }}">📄 {{ entrega.arquivo }}</span>
+                  <input type="hidden" name="arquivo" value="{{ entrega.arquivo }}" />
+                  <button type="submit" class="btn btn-success">✅ Aprovar</button>
+                </form>
+                {% endfor %}
+              </div>
+              {% endif %}
+
+              <!-- Linha 5: Dar Comida manualmente (após validar qualidade da entrega) -->
+              <form method="POST" action="/{{ secret }}/comida/{{ pet.id }}" class="action-row">
+                <button type="submit" class="btn btn-food" {% if is_dead %}disabled{% endif %} title="Soma +1 ração de comida">
+                  🍗 Dar Comida (+1 ração)
+                </button>
+                <span class="comida-atual">Disponível: {{ pet.comida_disponivel }}</span>
+              </form>
+
+              <!-- Linha 6: Conceder Conquista Única (barra fechada; abre as opções ao clicar) -->
+              <div class="action-row conquistas-grant">
+                {% set owned_ids = pet.conquistas_unicas | map(attribute='id') | list %}
+                <form method="POST" action="/{{ secret }}/conquista/{{ pet.id }}" class="form-conquista" data-pet-id="{{ pet.id }}">
+                  <select name="conquista_id" class="select-conquista" required>
+                    <option value="" selected>🏅 Conceder conquista...</option>
+                    {% for ach_id, ach in conquistas.items() %}
+                      <option value="{{ ach_id }}" {% if ach_id in owned_ids %}disabled{% endif %}>
+                        {{ ach.nome }} — {{ ach.descricao }}{% if ach_id in owned_ids %} ✅ Concedida{% endif %}
+                      </option>
+                    {% endfor %}
+                  </select>
+                  <button type="submit" class="btn btn-accent"
+                    {% if pet.conquistas_unicas | length >= conquistas | length %}disabled title="Todas as conquistas já foram concedidas"{% else %}title="Conceder a conquista selecionada"{% endif %}>
+                    Conceder
+                  </button>
+                </form>
+              </div>
+
+              {% endif %}
+
+            </div>
+          </td>
+
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div id="toast-container"></div>
+
+  <!-- Dados injetados pelo servidor (sem código executável inline) -->
+  <script type="application/json" id="salvus-admin-bootstrap">
+    {
+      "secret": {{ secret | tojson }},
+      "conquistas": {{ conquistas | tojson }},
+      "membrosPorGrupo": {{ membros_por_grupo_json | tojson }}
+    }
+  </script>
+
+{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', filename='js/admin.js') }}"></script>
+{% endblock %}
